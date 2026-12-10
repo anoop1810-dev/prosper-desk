@@ -231,6 +231,13 @@ function PlanDetail({ plan }: { plan: Plan }) {
             {plan.status === "blocked" && "The Risk Manager blocked this one, so it can't be approved. The reason is above."}
           </p>
         )}
+        {plan.broker && (
+          <span className="w-full flex flex-wrap items-center gap-2 text-[12px] text-text-3">
+            <Pill tone={plan.broker.error && plan.broker.status === "error" ? "down" : plan.broker.status === "filled" ? "up" : "neutral"} dot>Alpaca paper · {plan.broker.status}</Pill>
+            {plan.broker.error && <span className="text-warn">{plan.broker.error}</span>}
+            {plan.broker.exit && <span>Exit: {plan.broker.exit.reason ?? plan.broker.exit.status}{plan.broker.exit.price ? ` at ${price(plan.broker.exit.price)}` : ""}</span>}
+          </span>
+        )}
       </div>
 
       <ModifyDialog open={editing} onClose={() => setEditing(false)} plan={plan} busy={busy === "approve"} onSubmit={(c) => act("approve", c)} />

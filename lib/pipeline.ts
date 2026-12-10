@@ -18,8 +18,11 @@ import { scan, DAILY_LIMIT } from "./engine/strategies";
 import { checkExit, closeTrade, tryFill, unrealized } from "./engine/broker";
 import { runBacktest } from "./engine/backtest";
 import { CANDLE_MS, etParts, sessionClose, sessionOpen } from "./engine/time";
-import { DEFAULT_SETTINGS, type AnalystRead, type Plan, type Position, type Setup, type Trade } from "./engine/types";
+import { DEFAULT_SETTINGS, STRATEGY_NAMES, type AnalystRead, type Plan, type Position, type Setup, type Trade } from "./engine/types";
 import { explainPlan, rulesExplanation, rulesReview } from "./ai";
+import { computeStats } from "./engine/backtest";
+import { cycleDone, emit, setDeskClock, status, work } from "./agents/telemetry";
+import { money, timeET } from "./format";
 
 const ORDER_LIFETIME = 3 * CANDLE_MS; // an approved entry order cancels after 15 min
 
@@ -102,14 +105,37 @@ export function account(state: State, date: string): AccountSnapshot & { start: 
 // ── the sync: process new candles ────────────────────────────────────
 export type SyncResult = { view: MarketView; reads: AnalystRead[]; aiErrors: string[] };
 
+const g2 = globalThis as unknown as { __lastDataError?: string | null };
+
 export async function sync(): Promise<SyncResult> {
+  const t0 = performance.now();
   const st = store();
   const snapshot = await st.read();
+  // ── Data Scout
+  const dataDone = work("data", snapshot.settings.watchlist.length ? `Fetching 5-minute candles for ${snapshot.settings.watchlist.join(", ")}…` : "No tickers on the watchlist.");
   const view = await getMarket(snapshot);
+  setDeskClock(view.mode === "demo" ? view.now : null); // demo: the feed shows demo-clock times
+  const totalToday = Object.values(view.data).reduce((n, d) => n + d.today.length, 0);
+  if (view.error && g2.__lastDataError !== view.error) emit("data", view.error, { kind: "error" });
+  else if (!view.error && g2.__lastDataError) emit("data", "Live data is back.", { kind: "info" });
+  g2.__lastDataError = view.error ?? null;
+  // ── Market Analyst (pure math, so it reads before the lock)
+  const readDone = work("analyst", "Reading the tape…");
+  const reads = Object.entries(view.data).map(([sym, d]) => analyze(sym, d.prev, d.today)).filter(Boolean) as AnalystRead[];
+  const mover = [...reads].sort((a, b) => Math.abs(b.changePct) - Math.abs(a.changePct))[0];
+
   const newPlans: Plan[] = [];
+  const tally = { fresh: 0, setups: 0, plans: 0, blocked: 0, fills: 0, exits: 0, expired: 0 };
+  const scanDone = work("strategy", "Scanning new candles for setups…");
 
   await st.update((s) => {
     const slip = s.settings.rules.slippagePerShare;
+    // counted inside the lock, so two refreshes at once never announce the same candle twice
+    tally.fresh = Object.entries(view.data).reduce((n, [sym, d]) => n + d.today.filter((c) => c.t > (s.processed[`${view.mode}:${sym}`] ?? 0)).length, 0);
+    if (tally.fresh > 0) {
+      emit("data", `${tally.fresh} new candle${tally.fresh === 1 ? "" : "s"} across ${Object.keys(view.data).length} tickers (${view.mode === "demo" ? "demo" : "Alpaca IEX"}, up to ${timeET(view.now)} ET).`, { to: "analyst" });
+      if (mover) emit("analyst", `Biggest mover ${mover.symbol} ${mover.changePct > 0 ? "+" : ""}${mover.changePct.toFixed(2)}%, trend ${mover.trend}, ${mover.relVolume.toFixed(1)}x volume. ${reads.filter((r) => r.trend === "up").length} up, ${reads.filter((r) => r.trend === "down").length} down.`, { to: "strategy", symbol: mover.symbol });
+    }
     // a new session: anything left from an old one is done
     for (const p of s.plans) if ((p.status === "pending" || p.status === "approved") && p.sessionDate !== view.date) p.status = "expired";
     for (const [sym, d] of Object.entries(view.data)) {
@@ -119,18 +145,27 @@ export async function sync(): Promise<SyncResult> {
         // 1. exits first
         for (const p of s.positions.filter((x) => x.symbol === sym && c.t > x.openedAt)) {
           const ex = checkExit(p, c, slip);
-          if (ex) { s.trades.push(closeTrade(p, ex.price, c.t + CANDLE_MS, ex.reason)); s.positions = s.positions.filter((x) => x.id !== p.id); }
+          if (ex) {
+            const t = closeTrade(p, ex.price, c.t + CANDLE_MS, ex.reason);
+            s.trades.push(t); s.positions = s.positions.filter((x) => x.id !== p.id); tally.exits++;
+            emit("execution", `${sym} ${p.side} closed at ${t.exit.toFixed(2)} (${ex.reason}): ${t.r > 0 ? "+" : ""}${t.r}R, ${money(t.pnl)}.`, { kind: "exit", to: "journal", symbol: sym });
+          }
           else p.lastPrice = c.c;
         }
         // 2. approved entry orders
         for (const o of s.plans.filter((x) => x.status === "approved" && x.setup.symbol === sym && c.t >= x.setup.foundAt)) {
-          if (c.t >= o.expiresAt) { o.status = "expired"; continue; }
+          if (c.t >= o.expiresAt) { o.status = "expired"; tally.expired++; emit("execution", `${sym} entry order expired: price never reached ${o.setup.trigger.toFixed(2)}.`, { symbol: sym }); continue; }
           const f = tryFill(o, c, slip);
           if (!f) continue;
           o.status = "filled";
           const pos: Position = { id: randomUUID(), planId: o.id, symbol: sym, strategy: o.setup.strategy, side: o.setup.side, shares: o.risk.shares, entry: Math.round(f.price * 100) / 100, stop: o.setup.stop, target: o.setup.target, timeStop: o.setup.timeStop, openedAt: c.t, lastPrice: c.c, sessionDate: view.date };
+          tally.fills++;
+          emit("execution", `Filled ${pos.shares} ${sym} ${pos.side} at ${pos.entry.toFixed(2)}. Stop ${pos.stop.toFixed(2)}, target ${pos.target.toFixed(2)}.`, { kind: "fill", symbol: sym });
           const ex = checkExit(pos, c, slip, true);
-          if (ex) s.trades.push(closeTrade(pos, ex.price, c.t + CANDLE_MS, ex.reason)); else s.positions.push(pos);
+          if (ex) {
+            const t = closeTrade(pos, ex.price, c.t + CANDLE_MS, ex.reason); s.trades.push(t); tally.exits++;
+            emit("execution", `${sym} hit its ${ex.reason} on the entry candle: ${t.r}R, ${money(t.pnl)}.`, { kind: "exit", to: "journal", symbol: sym });
+          } else s.positions.push(pos);
         }
         // 3. new setups → trade plans (only ones you could still act on)
         const found = scan({ symbol: sym, date: view.date, prev: d.prev, today: d.today.slice(0, i + 1), i, allowShorts: s.settings.allowShorts }, s.settings.strategies);
@@ -146,31 +181,79 @@ export async function sync(): Promise<SyncResult> {
             explanation: rulesExplanation({ setup, risk }), status: risk.ok ? "pending" : "blocked", expiresAt,
           };
           s.plans.push(plan);
-          if (risk.ok) newPlans.push(plan);
+          tally.setups++;
+          emit("strategy", `${STRATEGY_NAMES[setup.strategy]} ${setup.side} on ${sym}: trigger ${setup.trigger.toFixed(2)}, stop ${setup.stop.toFixed(2)}, target ${setup.target.toFixed(2)}.`, { to: "risk", symbol: sym });
+          if (risk.ok) {
+            newPlans.push(plan); tally.plans++;
+            emit("risk", `${sym} approved for sizing: ${risk.shares} shares, risks ${money(risk.riskDollars)} for ${risk.rr}R.`, { to: "writer", symbol: sym });
+            emit("writer", `Plan ready: ${sym} ${setup.side} ${risk.shares} shares. Waiting for your decision until ${timeET(expiresAt)} ET.`, { to: "you", kind: "decision", symbol: sym });
+          } else {
+            tally.blocked++;
+            emit("risk", `Blocked ${sym}: ${risk.blockers[0]}`, { kind: "warn", symbol: sym });
+          }
         }
         s.processed[`${view.mode}:${sym}`] = c.t;
       });
     }
     // pending plans you didn't decide on in time
-    for (const p of s.plans) if (p.status === "pending" && p.expiresAt <= view.now) p.status = "expired";
+    for (const p of s.plans) if (p.status === "pending" && p.expiresAt <= view.now) {
+      p.status = "expired";
+      emit("you", `${p.setup.symbol} plan expired: no decision within 15 minutes.`, { kind: "warn", symbol: p.setup.symbol });
+    }
     // keep the file small: plans from the last 10 sessions
     const keepDates = [...new Set(s.plans.map((p) => p.sessionDate))].sort().slice(-10);
     s.plans = s.plans.filter((p) => keepDates.includes(p.sessionDate));
   });
 
-  const reads = Object.entries(view.data).map(([sym, d]) => analyze(sym, d.prev, d.today)).filter(Boolean) as AnalystRead[];
+  dataDone(view.error ? view.error : `${view.mode === "demo" ? "Demo" : "Alpaca"} · ${totalToday} candles today · last check ${timeET(view.now)} ET`,
+    view.error ? "error" : "idle", { mode: view.mode, tickers: Object.keys(view.data).length, candlesToday: totalToday, newCandles: tally.fresh });
+  scanDone(tally.setups ? `Found ${tally.setups} setup${tally.setups === 1 ? "" : "s"} on the last candle` : tally.fresh ? "Scanned. No new setups." : "Waiting for the next candle.", "idle",
+    { setupsLastScan: tally.setups, plansToday: (await st.read()).plans.filter((p) => p.sessionDate === view.date).length });
+  readDone(reads.length ? `${reads.length} reads · ${reads.map((r) => `${r.symbol} ${r.trend}`).join(" · ")}` : "No candles to read yet today.", "idle",
+    { up: reads.filter((r) => r.trend === "up").length, down: reads.filter((r) => r.trend === "down").length, flat: reads.filter((r) => r.trend === "flat").length });
+
+  // ── Risk Manager, Paper Desk, Journal, Coach, You: their status after this cycle
+  const after = await st.read();
+  const acct = account(after, view.date);
+  const rules = after.settings.rules;
+  status("risk", "idle", `${acct.tradesToday}/${rules.maxTradesPerDay} trades today · ${acct.openPositions}/${rules.maxOpenPositions} slots used · day P&L ${money(acct.realizedToday)} of −$${(acct.equity * rules.maxDailyLossPct / 100).toFixed(0)} limit`,
+    { riskPerTrade: `${rules.riskPerTradePct}%`, dailyLossUsed: acct.realizedToday < 0 ? `${Math.round(-acct.realizedToday / (acct.equity * rules.maxDailyLossPct / 100) * 100)}%` : "0%", blockedToday: after.plans.filter((p) => p.sessionDate === view.date && p.status === "blocked").length });
+  const working = after.plans.filter((p) => p.status === "approved");
+  status("execution", after.positions.length || working.length ? "working" : "idle",
+    after.positions.length || working.length ? `${after.positions.length} open position${after.positions.length === 1 ? "" : "s"}, ${working.length} order${working.length === 1 ? "" : "s"} working` : "Flat. No orders working.",
+    { open: after.positions.length, working: working.length, unrealized: Math.round(acct.unrealized), equity: Math.round(acct.equity) });
+  const pending = after.plans.filter((p) => p.status === "pending" && p.sessionDate === view.date);
+  status("you", pending.length ? "waiting" : "idle", pending.length ? `${pending.length} plan${pending.length === 1 ? "" : "s"} waiting for your decision` : "Nothing waiting for you.",
+    { waiting: pending.length, approvedToday: after.plans.filter((p) => p.sessionDate === view.date && p.decidedAt && p.status !== "rejected").length, rejectedToday: after.plans.filter((p) => p.sessionDate === view.date && p.status === "rejected").length });
+  const real = after.trades.filter((t) => !t.demo);
+  status("journal", "idle", `${real.length} paper trade${real.length === 1 ? "" : "s"} logged${after.trades.length > real.length ? ` (+${after.trades.length - real.length} demo history)` : ""}`,
+    { trades: real.length, today: real.filter((t) => t.sessionDate === view.date).length });
+  const stats = computeStats(real, rules.accountSize);
+  if (tally.exits > 0) {
+    const done = work("coach", "Updating your stats…");
+    emit("journal", `Logged ${tally.exits} closed trade${tally.exits === 1 ? "" : "s"}. Journal now holds ${real.length}.`, { to: "coach" });
+    if (real.length) emit("coach", `${stats.trades} trade${stats.trades === 1 ? "" : "s"} · win rate ${Math.round(stats.winRate * 100)}% · avg ${stats.avgR.toFixed(2)}R · net ${money(stats.netPnl)}.`, { to: "you" });
+    done();
+  }
+  status("coach", "idle", real.length ? `${stats.trades} trade${stats.trades === 1 ? "" : "s"} · win ${Math.round(stats.winRate * 100)}% · avg ${stats.avgR.toFixed(2)}R · net ${money(stats.netPnl)}` : "No closed paper trades yet. Stats start with your first one.",
+    { trades: stats.trades, winRate: `${Math.round(stats.winRate * 100)}%`, avgR: stats.avgR.toFixed(2), net: Math.round(stats.netPnl) });
 
   // AI explanations for brand-new plans (max 3 per refresh to keep costs tiny)
   const aiErrors: string[] = [];
   const settings = (await st.read()).settings;
+  const writeDone = newPlans.length ? work("writer", `Writing ${Math.min(3, newPlans.length)} plan explanation${newPlans.length === 1 ? "" : "s"}…`) : null;
   const explained = await Promise.all(newPlans.slice(-3).map(async (p) => {
     const r = await explainPlan(settings, p, reads.find((x) => x.symbol === p.setup.symbol));
-    if (r.error) aiErrors.push(r.error);
+    if (r.error) { aiErrors.push(r.error); emit("writer", `AI writer failed (${r.error}). Built-in rules wrote the ${p.setup.symbol} plan instead.`, { kind: "warn", symbol: p.setup.symbol }); }
+    else if (r.explanation.author !== "Built-in rules") emit("writer", `${r.explanation.author} explained ${p.setup.symbol}: "${r.explanation.why.slice(0, 140)}${r.explanation.why.length > 140 ? "…" : ""}"`, { symbol: p.setup.symbol });
     return { id: p.id, explanation: r.explanation };
   }));
+  if (writeDone) writeDone(`Last plan by ${explained[explained.length - 1]?.explanation.author ?? "Built-in rules"}`, aiErrors.length ? "error" : "idle");
+  else status("writer", "idle", undefined);
   if (explained.some((e) => e.explanation.author !== "Built-in rules")) {
     await st.update((s) => { for (const e of explained) { const p = s.plans.find((x) => x.id === e.id); if (p) p.explanation = e.explanation; } });
   }
+  cycleDone(performance.now() - t0);
   return { view, reads, aiErrors: [...new Set(aiErrors)] };
 }
 
@@ -210,6 +293,7 @@ export async function closePosition(id: string, view: MarketView) {
     const exit = p.side === "long" ? p.lastPrice - slip : p.lastPrice + slip;
     const t: Trade = closeTrade(p, exit, view.now, "manual");
     s.trades.push(t);
+    emit("you", `Closed ${p.symbol} by hand at ${t.exit.toFixed(2)}: ${t.r}R, ${money(t.pnl)}.`, { kind: "decision", to: "execution", symbol: p.symbol });
     s.positions = s.positions.filter((x) => x.id !== id);
     return t;
   });

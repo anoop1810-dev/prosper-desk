@@ -8,7 +8,7 @@ AI-assisted day-trading research + **paper** trading for US stocks/ETFs. Next.js
 ```bash
 npm install
 npm run dev        # http://localhost:3000  (launchers bind 127.0.0.1 only)
-npm test           # 18 engine tests (vitest)
+npm test           # 34 tests (vitest): engine, Alpaca bridge against a fake Alpaca, agent desk
 npm run typecheck
 npm run screens    # Playwright screenshots of every screen → docs/screenshots (needs Chrome)
 bash scripts/package.sh   # → dist/Prosper-AI-Day-Trader.zip
@@ -28,6 +28,12 @@ app/journal            9 analytics       stats by strategy / exit
 lib/ai                10 review          Claude / Grok weekly review, rules fallback
 ```
 `lib/pipeline.ts › sync()` runs on every refresh and processes each new closed candle exactly once: exits first, then working orders, then new setups.
+
+## Agent Desk (`/desk`)
+The 10 layers run as named agents (`lib/agents/roster.ts`). `lib/agents/telemetry.ts` keeps each agent's state, timings and a feed of messages in server memory; `lib/pipeline.ts` reports into it as it works. `GET /api/desk?since=<id>` runs one cycle (every call on demo, at most every 15 s on live), syncs the Alpaca bridge, and returns the snapshot. `components/swarm.tsx` draws the map (SVG, hand-offs animated along the links).
+
+## Alpaca paper bridge (optional, off by default)
+`lib/broker/alpaca-paper.ts` talks only to `https://paper-api.alpaca.markets` (hard-coded and checked on every request). `lib/broker/bridge.ts`: on approve, sends a bracket (stop entry, stop loss, take profit; `client_order_id = prosper-<planId>` so retries never double-send). If Alpaca refuses a stop entry, it sends a market bracket when the paper desk sees the trigger. Every ~8 s it reconciles: cancels the entry of an expired plan, closes the Alpaca shares when the paper desk is flat, records Alpaca's own stop or target exits. Kill switch: `POST /api/broker/flatten`. The internal paper desk stays the source of truth for the journal. Order building is a pure function in `lib/engine/bracket.ts`.
 
 ## Folders
 ```

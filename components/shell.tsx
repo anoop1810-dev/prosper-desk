@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { BookOpen, FlaskConical, LayoutList, Settings, Wallet, CircleAlert, RefreshCw } from "lucide-react";
+import { BookOpen, FlaskConical, LayoutList, Network, Settings, Wallet, CircleAlert, RefreshCw } from "lucide-react";
 import { useDashboard } from "./data";
 import { Button, Pill, cx, ICON } from "./ui";
 
 const NAV = [
   { href: "/", label: "Today", icon: LayoutList },
+  { href: "/desk", label: "Desk", icon: Network },
   { href: "/positions", label: "Positions", icon: Wallet },
   { href: "/journal", label: "Journal", icon: BookOpen },
   { href: "/backtest", label: "Backtest", icon: FlaskConical },
@@ -103,7 +104,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </div>
 
       {/* phone tabs */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-line bg-[rgba(10,10,11,.92)] backdrop-blur-md grid grid-cols-5 pb-[env(safe-area-inset-bottom)]">
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-line bg-[rgba(10,10,11,.92)] backdrop-blur-md grid grid-cols-6 pb-[env(safe-area-inset-bottom)]">
         {NAV.map(({ href, label, icon: I }) => {
           const active = href === "/" ? path === "/" : path.startsWith(href);
           return (

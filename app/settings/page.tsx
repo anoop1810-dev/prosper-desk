@@ -16,13 +16,14 @@ export default function SettingsPage() {
   useEffect(() => { if (data && !form) setForm(structuredClone(data.settings)); }, [data, form]);
   if (!data || !form) return <div><Skeleton className="h-8 w-40 mb-8" /><Skeleton className="h-[520px]" /></div>;
 
-  const dirty = JSON.stringify(form) !== JSON.stringify(data.settings);
+  // the Alpaca switch saves on its own (in Keys below), so the main form never overrides it
+  const dirty = JSON.stringify({ ...form, alpacaPaper: data.settings.alpacaPaper }) !== JSON.stringify(data.settings);
   const rules = form.rules;
   const setRule = (k: keyof Settings["rules"], v: string) => setForm({ ...form, rules: { ...rules, [k]: v === "" ? 0 : Number(v) } });
 
   async function save() {
     setSaving(true);
-    try { await api("/api/settings", "PUT", form); toast.ok("Saved. The Risk Manager uses these from the next candle."); await refresh(); setForm(null); }
+    try { await api("/api/settings", "PUT", { ...form, alpacaPaper: data!.settings.alpacaPaper }); toast.ok("Saved. The Risk Manager uses these from the next candle."); await refresh(); setForm(null); }
     catch (e) { toast.error((e as Error).message); }
     finally { setSaving(false); }
   }
@@ -141,6 +142,10 @@ function Keys() {
     try { const r = await api<{ message: string }>("/api/keys/test", "POST", { provider }); toast.ok(`${label}: ${r.message}`); }
     catch (e) { toast.error(`${label}: ${(e as Error).message}`); } finally { setBusy(null); }
   }
+  async function setMirror(enabled: boolean) {
+    try { await api("/api/broker", "POST", { enabled }); toast.ok(enabled ? "Approved plans now go to your Alpaca paper account too." : "Alpaca mirroring is off."); await refresh(); }
+    catch (e) { toast.error((e as Error).message); }
+  }
   async function setProvider(v: Settings["aiProvider"]) {
     try { await api("/api/settings", "PUT", { ...data!.settings, aiProvider: v }); await refresh(); } catch (e) { toast.error((e as Error).message); }
   }
@@ -150,9 +155,13 @@ function Keys() {
     <Card>
       <SectionTitle hint="Saved to .env.local on this computer. They never reach the browser, and nobody else sees them.">Keys · go live</SectionTitle>
       <div className="divide-y divide-[var(--line)]">
-        <KeyRow title="Alpaca market data" saved={k.alpaca}
-          hint="Real 5-minute candles. Free account, paper only, no deposit." link="https://app.alpaca.markets/signup" linkLabel="Get free keys" cost="Cost: $0 (free IEX data feed)" busy={busy} onSave={() => saveKeys(["ALPACA_KEY_ID", "ALPACA_SECRET_KEY"], "Alpaca market data")} onTest={() => test("alpaca", "Alpaca market data")} onRemove={() => removeKeys(["ALPACA_KEY_ID", "ALPACA_SECRET_KEY"], "Alpaca market data")}>
-          {input("ALPACA_KEY_ID", "API Key ID (starts with PK)")}{input("ALPACA_SECRET_KEY", "Secret Key")}
+        <KeyRow title="Alpaca (paper account)" saved={k.alpaca}
+          hint="Real 5-minute candles, plus optional orders on your Alpaca practice account. Free account, no deposit. Use the keys from Paper Trading." link="https://app.alpaca.markets/signup" linkLabel="Get free keys" cost="Cost: $0 (free IEX data feed, paper account)" busy={busy} onSave={() => saveKeys(["ALPACA_KEY_ID", "ALPACA_SECRET_KEY"], "Alpaca")} onTest={() => test("alpaca", "Alpaca")} onRemove={() => removeKeys(["ALPACA_KEY_ID", "ALPACA_SECRET_KEY"], "Alpaca")}>
+          {input("ALPACA_KEY_ID", "API Key ID (paper keys start with PK)")}{input("ALPACA_SECRET_KEY", "Secret Key")}
+          <div className="card-2 px-3 -mb-1">
+            <Toggle checked={data.settings.alpacaPaper} onChange={setMirror} label="Send approved plans to my Alpaca paper account"
+              hint="Practice account only. No real money. Each plan you approve is also sent as a bracket order (entry, stop, target). Watch it on the Agent Desk." />
+          </div>
         </KeyRow>
         <KeyRow title="Claude (Anthropic)" saved={k.anthropic}
           hint="Writes the why on each plan and your journal review." link="https://console.anthropic.com/settings/keys" linkLabel="Get a key" cost="Cost: usually cents a day (about 1 short call per plan)" busy={busy} onSave={() => saveKeys(["ANTHROPIC_API_KEY", "ANTHROPIC_MODEL"], "Claude (Anthropic)")} onTest={() => test("anthropic", "Claude (Anthropic)")} onRemove={() => removeKeys(["ANTHROPIC_API_KEY", "ANTHROPIC_MODEL"], "Claude (Anthropic)")}>

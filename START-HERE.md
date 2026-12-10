@@ -23,6 +23,7 @@ Keep the black window open. It *is* the app. Close it to stop.
 ## 3. Tour (one line each)
 
 - **Today**: trade plans waiting for you, with a chart, the reasons, and the exact risk. Approve, modify or reject.
+- **Desk**: your trading desk as a live map of 10 agents. Watch messages move between them, tap one to see what it's doing, decide on plans, and see your Alpaca paper account.
 - **Positions**: your open paper trades. Stops, targets and time stops are managed every 5 minutes.
 - **Journal**: every closed trade, stats by strategy, notes, and an AI review with one thing to change.
 - **Backtest**: replay past sessions through the same rules to see how a strategy behaves.
@@ -36,10 +37,19 @@ You don't need keys to learn. When you're ready, open **Settings → Keys**:
 
 | What | Where to get it | Paste it into | Cost |
 |---|---|---|---|
-| Live market data | https://app.alpaca.markets/signup → Paper Trading → API Keys → Generate | **Alpaca market data**: API Key ID + Secret Key → **Save** → **Test** | $0 (free IEX data) |
+| Live market data + your Alpaca paper account | https://app.alpaca.markets/signup → Paper Trading → API Keys → Generate | **Alpaca (paper account)**: API Key ID + Secret Key → **Save** → **Test** | $0 (free IEX data, paper account) |
 | AI explanations (pick one) | Claude: https://console.anthropic.com/settings/keys · Grok: https://console.x.ai | **Claude** or **Grok** → **Save** → **Test** | usually cents a day |
 
 With Alpaca keys, the top pill turns green ("Live data · Alpaca") and the clock is real New York time. Plans can only be approved 9:30 AM to 4:00 PM ET on market days. **Orders are still paper.** This app has no code that can place a real trade.
+
+### Connect your Alpaca paper account (optional)
+
+1. Save your Alpaca **Paper** keys as above. **Test** should say "Paper account PA… is active".
+2. Turn on **Send approved plans to my Alpaca paper account** (under the keys, or in the Alpaca panel on **Desk**).
+3. Approve a plan during market hours. It goes to Alpaca as one bracket order: entry at the trigger, stop loss and take profit, same share size.
+4. Watch it on **Desk** (Alpaca Bridge agent + Alpaca panel) and on app.alpaca.markets → Paper.
+
+The app only ever talks to Alpaca's paper address (`paper-api.alpaca.markets`), hard-coded. If a plan expires, its Alpaca order is cancelled. If the app's paper desk closes a trade (time stop, end of day, by hand), the Alpaca shares are closed too. **Flatten Alpaca paper account** on Desk cancels and closes everything there.
 
 ## 5. How to test it's working
 
@@ -48,6 +58,7 @@ With Alpaca keys, the top pill turns green ("Live data · Alpaca") and the clock
 3. Click **Next candle** a few times. The plan turns **Filled** and the trade shows on **Positions**.
 4. Keep clicking until it hits the stop or target. It lands in **Journal** with its R.
 5. **Backtest** → **Run backtest** shows stats and an equity curve.
+6. **Desk** → **Play session**: dots move between the agents, the feed fills up, and it pauses when a new plan needs you.
 
 ## 6. Common errors → fixes
 

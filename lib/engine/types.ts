@@ -71,6 +71,25 @@ export type Plan = {
   decidedAt?: number;
   expiresAt: number; // order cancels if not triggered by then
   modified?: boolean;
+  broker?: BrokerLink; // set when the plan was mirrored to your Alpaca PAPER account
+};
+
+/**
+ * The plan's twin order on your Alpaca PAPER account (optional).
+ * The internal paper trade is still the source of truth for the journal.
+ */
+export type BrokerLink = {
+  via: "stop-bracket" | "market-on-trigger"; // how the entry was sent
+  status: string; // Alpaca's order status, or "waiting for trigger" / "error"
+  clientOrderId: string;
+  orderId?: string;
+  filledQty?: number;
+  filledAvg?: number;
+  exit?: { status: string; price?: number; reason?: "stop" | "target" | "flattened" };
+  closed?: boolean; // the Alpaca side is finished (exited, cancelled or never filled)
+  error?: string;
+  sentAt?: number;
+  updatedAt: number;
 };
 
 export type ExitReason = "stop" | "target" | "time stop" | "end of day" | "manual";
@@ -117,6 +136,7 @@ export type Settings = {
   strategies: Record<StrategyId, boolean>;
   allowShorts: boolean;
   aiProvider: "auto" | "anthropic" | "xai" | "none";
+  alpacaPaper: boolean; // mirror approved plans to your Alpaca PAPER account
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -133,4 +153,5 @@ export const DEFAULT_SETTINGS: Settings = {
   strategies: { orb: true, pullback: true, vwap: true },
   allowShorts: true,
   aiProvider: "auto",
+  alpacaPaper: false, // off until you turn it on in Settings or on the Agent Desk
 };

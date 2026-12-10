@@ -16,6 +16,7 @@ const Body = z.object({
   strategies: z.object({ orb: z.boolean(), pullback: z.boolean(), vwap: z.boolean() }),
   allowShorts: z.boolean(),
   aiProvider: z.enum(["auto", "anthropic", "xai", "none"]),
+  alpacaPaper: z.boolean().default(false),
 });
 
 export const GET = route(null, async () => ok({ settings: (await store().read()).settings }));

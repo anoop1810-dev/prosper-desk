@@ -16,3 +16,5 @@ This is **Prosper AI Day Trader**, a beginner's paper-trading research app (Next
 - New trading logic goes in `lib/engine/` as pure functions with a test in `tests/`.
 - Finish with `npm run typecheck` and `npm test`, both green.
 - End every UI that shows results with "Paper trading only · Not financial advice".
+- New agent work reports to the desk: `work()` / `status()` / `emit()` from `lib/agents/telemetry.ts`, plain English, no keys.
+- Broker code talks only to `ALPACA_PAPER_URL` in `lib/broker/alpaca-paper.ts`. Never make that address configurable.

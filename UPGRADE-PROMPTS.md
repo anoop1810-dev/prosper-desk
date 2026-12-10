@@ -142,6 +142,8 @@ Don't add any feature that sends buy/sell signals to other people.
 ⚠️ Selling trade signals or advice to other people can need licenses where you live. Sell the software and the education, not picks. Check with a professional.
 
 ### 10. Send approved plans to Alpaca's paper trading account
+> ✅ **Already built** (Settings → Keys, and the Alpaca panel on Desk). Keep this prompt as a reference for how it works.
+
 **What it does:** when you approve a plan, it's also sent as a real order to your Alpaca **paper** account (Alpaca's practice sandbox), so you see broker-grade fills.
 ```
 [SAFETY BLOCK]

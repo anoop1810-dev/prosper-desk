@@ -70,3 +70,14 @@ input[type=number] { -moz-appearance: textfield; }
 input[type=range] { accent-color: var(--accent); }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Agent Desk: lines that flow, a slow hub spin, and a ring that breathes on busy agents */
+@keyframes desk-flow { to { stroke-dashoffset: -24 } }
+.desk-flow { animation: desk-flow 1.4s linear infinite; }
+@keyframes desk-spin { to { transform: rotate(360deg) } }
+.desk-spin { animation: desk-spin 40s linear infinite; }
+@keyframes desk-ring { 0% { transform: scale(1); opacity: .7 } 100% { transform: scale(1.55); opacity: 0 } }
+.desk-ring { animation: desk-ring 1.8s var(--ease) infinite; }
+.desk-node:focus-visible circle:first-of-type { stroke: var(--accent-line); }
+@keyframes feed-in { from { opacity: 0; transform: translateY(-3px); background: var(--accent-soft) } to { opacity: 1; transform: none; background: transparent } }
+.feed-in { animation: feed-in 900ms var(--ease) both; }
