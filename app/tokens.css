@@ -1,0 +1,42 @@
+/*
+ * DESIGN TOKENS · the whole look of the app lives here.
+ * Change a value here and it changes everywhere. Upgrade prompts must keep these.
+ */
+:root {
+  /* surfaces */
+  --bg: #0a0a0b;
+  --surface-1: #111113;
+  --surface-2: #17171a;
+  --surface-3: #1d1d21;
+  --line: rgba(255, 255, 255, 0.06);
+  --line-strong: rgba(255, 255, 255, 0.09);
+  --highlight: rgba(255, 255, 255, 0.035); /* inner top highlight on cards */
+
+  /* text */
+  --text: #ededef;
+  --text-2: #a1a1aa;
+  --text-3: #6b6b74;
+
+  /* accent: used sparingly (primary button, active state, key numbers) */
+  --accent: #ff7028;
+  --accent-2: #ff9d5c;
+  --accent-grad: linear-gradient(180deg, #ff9d5c 0%, #ff7028 100%);
+  --accent-soft: rgba(255, 112, 40, 0.1);
+  --accent-line: rgba(255, 112, 40, 0.35);
+
+  /* meaning */
+  --up: #3dd68c;
+  --up-soft: rgba(61, 214, 140, 0.1);
+  --down: #ff5c5c;
+  --down-soft: rgba(255, 92, 92, 0.1);
+  --warn: #f5b544;
+  --warn-soft: rgba(245, 181, 68, 0.1);
+
+  /* shape + motion */
+  --radius: 12px;
+  --radius-sm: 10px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --fast: 150ms;
+  --base: 200ms;
+  --slow: 250ms;
+}

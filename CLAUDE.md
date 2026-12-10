@@ -1,0 +1,18 @@
+# Rules for Claude Code in this project
+
+This is **Prosper AI Day Trader**, a beginner's paper-trading research app (Next.js 15, TypeScript, Tailwind 4). Members are beginners. Keep changes small, explained, and tested.
+
+## Never
+- Add code that places real-money orders, or any setting that points at a live brokerage API.
+- Loosen limits in `lib/engine/risk.ts` (risk per trade, daily loss, caps, no leverage) unless the user explicitly asks, and then explain the risk.
+- Let the AI decide sizes, prices or approvals. AI only explains numbers the code calculated.
+- Send API keys to the browser, log them, or commit `.env.local` / `data/`.
+- Add income claims, fake results, or emoji as UI icons.
+
+## Always
+- Keep the design system: tokens in `app/tokens.css`, primitives in `components/ui.tsx` (Button, Card, Pill, Stat, Toggle, Segmented, Field, Dialog, Empty, Skeleton, toast), Lucide icons at `ICON` size/stroke, numbers through `lib/format.ts`.
+- One clear job and one primary action per screen. Every new screen needs loading, empty, and error states.
+- Validate API input with zod via `route()` in `lib/api.ts`.
+- New trading logic goes in `lib/engine/` as pure functions with a test in `tests/`.
+- Finish with `npm run typecheck` and `npm test`, both green.
+- End every UI that shows results with "Paper trading only · Not financial advice".
