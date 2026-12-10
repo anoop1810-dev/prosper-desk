@@ -57,7 +57,20 @@ export type RiskCheck = {
   notes: string[];
 };
 
-export type PlanStatus = "pending" | "approved" | "rejected" | "filled" | "expired" | "blocked";
+export type PlanStatus = "pending" | "approved" | "rejected" | "filled" | "expired" | "blocked" | "vetoed";
+
+/**
+ * The AI second opinion on a plan (Claude, or the built-in rules as fallback).
+ * It can only say no. It never changes sizes or prices, and it never overrides
+ * the Risk Manager: a plan still has to pass every risk rule to be taken.
+ */
+export type AIReview = {
+  verdict: "confirm" | "reject";
+  reason: string; // one line, plain English
+  author: string; // "Claude" | "Grok" | "Built-in rules"
+  at: number;
+  fallback?: string; // why the built-in rules answered instead of the AI
+};
 
 /** The Trade Plan: setup + risk + explanation. The thing YOU approve. */
 export type Plan = {
@@ -72,6 +85,8 @@ export type Plan = {
   expiresAt: number; // order cancels if not triggered by then
   modified?: boolean;
   broker?: BrokerLink; // set when the plan was mirrored to your Alpaca PAPER account
+  review?: AIReview; // the AI check, done before the plan can be taken
+  auto?: boolean; // approved by Autopilot, not by you
 };
 
 /**
@@ -108,6 +123,8 @@ export type Position = {
   openedAt: number;
   lastPrice: number;
   sessionDate: string;
+  review?: AIReview; // copied from the plan, so the Journal can show it
+  auto?: boolean;
 };
 
 export type Trade = Omit<Position, "lastPrice"> & {
@@ -137,6 +154,7 @@ export type Settings = {
   allowShorts: boolean;
   aiProvider: "auto" | "anthropic" | "xai" | "none";
   alpacaPaper: boolean; // mirror approved plans to your Alpaca PAPER account
+  autopilot: boolean; // take plans that pass the Risk Manager AND the AI check, without asking you (paper only)
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -154,4 +172,5 @@ export const DEFAULT_SETTINGS: Settings = {
   allowShorts: true,
   aiProvider: "auto",
   alpacaPaper: false, // off until you turn it on in Settings or on the Agent Desk
+  autopilot: false, // off until you turn it on. Paper only, always.
 };

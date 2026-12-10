@@ -16,7 +16,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
     if (busy.current) return;
     busy.current = true;
     try {
+      if (window.location.pathname === "/login") return;
       const res = await fetch("/api/state", { cache: "no-store" });
+      if (res.status === 401) { window.location.href = "/login"; return; } // logged out (cloud)
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || "Couldn't load the app data.");
       setData(body); setError(null);

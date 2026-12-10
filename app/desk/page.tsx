@@ -11,7 +11,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Check, CircleAlert, Network, OctagonX, Pause, Play, Plug, RefreshCw, StepForward, X } from "lucide-react";
+import { ArrowRight, Bot, Check, CircleAlert, Network, OctagonX, Pause, Play, Plug, RefreshCw, StepForward, X } from "lucide-react";
 import { PageHeader } from "@/components/shell";
 import { useDashboard } from "@/components/data";
 import { AGENT_ICON, KIND_COLOR, STATE_COLOR, STATE_LABEL, SwarmMap } from "@/components/swarm";
@@ -39,6 +39,7 @@ function useDesk() {
     busy.current = true;
     try {
       const res = await fetch(`/api/desk?since=${last.current}`, { cache: "no-store" });
+      if (res.status === 401) { window.location.href = "/login?next=/desk"; return; }
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || "Couldn't load the desk.");
       const d = body as DeskView;
@@ -137,13 +138,17 @@ export default function DeskPage() {
         sub={<>{ROSTER.length} agents · {data.mode === "demo" ? "demo data and demo clock" : "live Alpaca data, real New York time"} · {busyCount ? `${busyCount} working now` : "all caught up"}</>}
         action={data.mode === "demo" ? (
           <div className="flex flex-wrap items-center gap-2">
+            <AutopilotSwitch on={data.autopilot} onChange={load} />
             <Button variant="ghost" size="sm" onClick={step} disabled={playing || data.demoOver} icon={<StepForward size={14} strokeWidth={1.75} />}>Next candle</Button>
             <Button size="sm" onClick={() => setPlaying((p) => !p)} disabled={data.demoOver} icon={playing ? <Pause size={14} strokeWidth={1.75} /> : <Play size={14} strokeWidth={1.75} />}>
               {playing ? "Pause session" : "Play session"}
             </Button>
           </div>
         ) : (
-          <Pill tone="up" dot>Live · next desk cycle {data.clock.nextCycleAt ? `in ${Math.max(0, Math.round((data.clock.nextCycleAt - Date.now()) / 1000))} s` : "now"}</Pill>
+          <div className="flex flex-wrap items-center gap-2">
+            <AutopilotSwitch on={data.autopilot} onChange={load} />
+            <Pill tone="up" dot>Live · next desk cycle {data.clock.nextCycleAt ? `in ${Math.max(0, Math.round((data.clock.nextCycleAt - Date.now()) / 1000))} s` : "now"}</Pill>
+          </div>
         )}
       />
 
@@ -334,7 +339,7 @@ function Inbox({ data, onDone, pauseOnPlan, setPauseOnPlan }: { data: DeskView; 
 
   return (
     <Card className="min-w-0 flex flex-col">
-      <SectionTitle hint="Nothing trades until you say so." action={<Link href="/" className="text-[12px] text-accent-2 hover:underline whitespace-nowrap">Full plans on Today</Link>}>Your decisions</SectionTitle>
+      <SectionTitle hint={data.autopilot ? "Autopilot is on: plans the AI check confirms are taken without asking." : "Nothing trades until you say so."} action={<Link href="/" className="text-[12px] text-accent-2 hover:underline whitespace-nowrap">Full plans on Today</Link>}>Your decisions</SectionTitle>
       {pending.length ? (
         <ul className="space-y-3">
           {pending.map((p) => (
@@ -480,5 +485,42 @@ function AlpacaPanel({ data, onChange }: { data: DeskView; onChange: () => Promi
         </div>
       </Dialog>
     </Card>
+  );
+}
+
+// ── Autopilot: take confirmed plans without asking (paper only) ──────
+function AutopilotSwitch({ on, onChange }: { on: boolean; onChange: () => Promise<void> }) {
+  const [ask, setAsk] = useState(false);
+  const [busy, setBusy] = useState(false);
+  async function set(enabled: boolean) {
+    setBusy(true);
+    try {
+      await api("/api/autopilot", "POST", enabled ? { enabled, confirm: "AUTOPILOT" } : { enabled });
+      toast.ok(enabled ? "Autopilot on. Confirmed plans are taken without asking. Paper only." : "Autopilot off. Plans wait for you again.");
+      setAsk(false); await onChange();
+    } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+  }
+  return (
+    <>
+      <Button size="sm" variant={on ? "secondary" : "ghost"} onClick={() => (on ? set(false) : setAsk(true))} loading={busy}
+        icon={<Bot size={14} strokeWidth={1.75} className={on ? "text-accent-2" : ""} />}>
+        {on ? "Autopilot on · turn off" : "Autopilot off"}
+      </Button>
+      <Dialog open={ask} onClose={() => setAsk(false)} title="Turn on Autopilot?">
+        <div className="space-y-3 text-[13px] text-text-2 leading-5">
+          <p>The desk will take plans <b>without asking you</b>, as long as all of these hold:</p>
+          <ul className="list-disc pl-5 space-y-1">
+            <li>The Risk Manager passes it, when it&apos;s found and again at the moment it&apos;s taken: risk per trade, daily loss limit, trade cap, open positions, no leverage.</li>
+            <li>The AI check confirms it (Claude, or the built-in rules when Claude is unavailable).</li>
+            <li>The market is open and live data is working.</li>
+          </ul>
+          <p>Orders go to the internal paper desk and, if turned on, your Alpaca <b>paper</b> account. No real money. You can turn it off any time; open trades keep their stops and targets.</p>
+        </div>
+        <div className="flex justify-end gap-2 mt-5">
+          <Button variant="ghost" onClick={() => setAsk(false)}>Cancel</Button>
+          <Button variant="primary" onClick={() => set(true)} loading={busy} icon={<Bot {...ICON} />}>Turn on Autopilot</Button>
+        </div>
+      </Dialog>
+    </>
   );
 }

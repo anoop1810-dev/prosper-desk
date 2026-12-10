@@ -5,11 +5,11 @@
  * It only ever draws what the agents actually reported.
  */
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
-import { Activity, ArrowLeftRight, BookOpen, Crosshair, Database, GraduationCap, Link2, PenLine, ShieldCheck, UserRound } from "lucide-react";
+import { Activity, ArrowLeftRight, BadgeCheck, BookOpen, Crosshair, Database, GraduationCap, Link2, PenLine, ShieldCheck, UserRound } from "lucide-react";
 import { LINKS, ROSTER, type AgentId, type AgentState, type AgentStatus, type DeskEvent, type EventKind } from "@/lib/agents/roster";
 
 export const AGENT_ICON: Record<AgentId, ComponentType<{ size?: number; strokeWidth?: number; className?: string; x?: number; y?: number; color?: string }>> = {
-  data: Database, analyst: Activity, strategy: Crosshair, risk: ShieldCheck, writer: PenLine,
+  data: Database, analyst: Activity, strategy: Crosshair, risk: ShieldCheck, writer: PenLine, reviewer: BadgeCheck,
   you: UserRound, execution: ArrowLeftRight, alpaca: Link2, journal: BookOpen, coach: GraduationCap,
 };
 

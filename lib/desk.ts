@@ -1,4 +1,6 @@
-import { account, isSessionOver, store, sync } from "./pipeline";
+import { account, isSessionOver, store } from "./pipeline";
+import { runCycle } from "./autopilot";
+import { aiLabel } from "./view";
 import { syncBroker } from "./broker/bridge";
 import { deskSnapshot } from "./agents/telemetry";
 import { activeProvider, providerLabel } from "./ai";
@@ -17,7 +19,7 @@ export async function buildDesk(since = 0) {
   const c = (g.__deskSync ??= { at: 0, view: null, running: null });
   const mode = c.view?.mode;
   if (!c.running && (!c.view || mode === "demo" || Date.now() - c.at > LIVE_EVERY_MS)) {
-    c.running = sync().then((r) => { c.view = r.view; c.at = Date.now(); }).finally(() => { c.running = null; });
+    c.running = runCycle().then((r) => { c.view = r.view; c.at = Date.now(); }).finally(() => { c.running = null; });
   }
   if (c.running) await c.running;
   const view = c.view!;
@@ -30,7 +32,8 @@ export async function buildDesk(since = 0) {
     ...deskSnapshot(since),
     mode: view.mode,
     dataError: view.error ?? null,
-    ai: providerLabel(provider),
+    ai: aiLabel(provider).label,
+    autopilot: s.settings.autopilot,
     clock: { now: view.now, label: etClock(view.now), date: view.date, marketOpen: view.marketOpen, nextCycleAt: view.mode === "live" ? c.at + LIVE_EVERY_MS : null },
     demoOver: view.mode === "demo" && isSessionOver(s),
     plans: today.slice(0, 12).map((p) => ({

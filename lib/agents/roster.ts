@@ -6,7 +6,7 @@
  * Safe to import in the browser: no server code in here.
  */
 export type AgentId =
-  | "data" | "analyst" | "strategy" | "risk" | "writer"
+  | "data" | "analyst" | "strategy" | "risk" | "writer" | "reviewer"
   | "you" | "execution" | "alpaca" | "journal" | "coach";
 
 export type AgentState = "idle" | "working" | "waiting" | "error" | "off";
@@ -26,7 +26,8 @@ export const ROSTER: AgentDef[] = [
   { id: "strategy", layer: 3, name: "Setup Hunter", role: "Scans for opening range breakouts, pullbacks and VWAP reclaims.", code: "lib/engine/strategies.ts" },
   { id: "risk", layer: 4, name: "Risk Manager", role: "Sizes every trade from your rules and blocks anything that breaks them. Plain code, never AI.", code: "lib/engine/risk.ts" },
   { id: "writer", layer: 5, name: "Plan Writer", role: "Writes the why, the invalidation and the risk in plain English (Claude, Grok or built-in rules).", code: "lib/ai/index.ts" },
-  { id: "you", layer: 6, name: "You · Head Trader", role: "Approves, modifies or rejects every plan. Nothing trades without you.", code: "app/page.tsx", human: true },
+  { id: "reviewer", layer: 5, name: "AI Check", role: "Claude reads each plan and confirms or rejects it in one line. It can only say no: it never sizes, prices or overrides the Risk Manager. Built-in rules answer if Claude is unavailable.", code: "lib/ai/index.ts" },
+  { id: "you", layer: 6, name: "You · Head Trader", role: "Approves, modifies or rejects plans. With Autopilot on, plans that pass the Risk Manager and the AI check are taken without asking.", code: "app/page.tsx", human: true },
   { id: "execution", layer: 7, name: "Paper Desk", role: "Works approved orders and manages stops, targets and time stops on the internal paper account.", code: "lib/engine/broker.ts" },
   { id: "alpaca", layer: 7, name: "Alpaca Bridge", role: "Mirrors approved plans to your Alpaca PAPER account as bracket orders. Paper only.", code: "lib/broker/alpaca-paper.ts" },
   { id: "journal", layer: 8, name: "Journal Keeper", role: "Records every closed trade with its R and exit reason.", code: "lib/store/json-store.ts" },
@@ -37,8 +38,8 @@ export const AGENT = Object.fromEntries(ROSTER.map((a) => [a.id, a])) as Record<
 
 /** Who hands work to whom. Drawn as the lines on the desk map. */
 export const LINKS: [AgentId, AgentId][] = [
-  ["data", "analyst"], ["analyst", "strategy"], ["strategy", "risk"], ["risk", "writer"], ["writer", "you"],
-  ["you", "execution"], ["you", "alpaca"], ["execution", "alpaca"], ["execution", "journal"], ["alpaca", "journal"],
+  ["data", "analyst"], ["analyst", "strategy"], ["strategy", "risk"], ["risk", "writer"], ["writer", "reviewer"], ["reviewer", "you"],
+  ["reviewer", "execution"], ["you", "execution"], ["you", "alpaca"], ["execution", "alpaca"], ["execution", "journal"], ["alpaca", "journal"],
   ["journal", "coach"], ["coach", "you"],
 ];
 

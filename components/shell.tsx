@@ -36,6 +36,7 @@ export function ModePills() {
   return (
     <div className="flex items-center gap-2 flex-wrap">
       <Pill tone="neutral" className="hidden sm:inline-flex">Paper only</Pill>
+      {data.autopilot && <Link href="/desk"><Pill tone="accent" dot>Autopilot on</Pill></Link>}
       {data.mode === "demo" ? (
         <Link href="/settings#keys"><Pill tone="accent" dot className="hover:brightness-110 transition"><span className="hidden sm:inline">Demo mode · Add your key to go live</span><span className="sm:hidden">Demo · add key</span></Pill></Link>
       ) : (
@@ -48,6 +49,7 @@ export function ModePills() {
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const { data, error, refresh } = useDashboard();
+  if (path === "/login") return <main className="px-4 py-10">{children}</main>; // no app frame before you log in
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[232px_1fr]">
       {/* sidebar */}
@@ -78,7 +80,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <div className="hidden md:flex ml-auto items-center gap-3 text-[13px] text-text-3">
               {data && <span className="tnum">{data.clock.label} ET{data.mode === "demo" ? " · demo clock" : ""}</span>}
               <span className="text-text-3/60">·</span>
-              {data && <span>AI: <span className="text-text-2">{data.ai.label}</span></span>}
+              {data && <span title={data.ai.fallback ?? undefined}>AI: <span className={data.ai.fallback ? "text-warn" : "text-text-2"}>{data.ai.label}</span></span>}
             </div>
           </div>
         </header>

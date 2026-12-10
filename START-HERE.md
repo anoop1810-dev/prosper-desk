@@ -51,6 +51,11 @@ With Alpaca keys, the top pill turns green ("Live data · Alpaca") and the clock
 
 The app only ever talks to Alpaca's paper address (`paper-api.alpaca.markets`), hard-coded. If a plan expires, its Alpaca order is cancelled. If the app's paper desk closes a trade (time stop, end of day, by hand), the Alpaca shares are closed too. **Flatten Alpaca paper account** on Desk cancels and closes everything there.
 
+### Let it trade for you, in the cloud (optional)
+- **AI check**: with a Claude key saved, Claude reads every plan and confirms or rejects it in one line before it can be taken. A reject means nobody can take it. The reason shows on the plan and in your **Journal**. No key, or Claude down? The built-in rules do the check and the header shows **AI: Built-in rules**.
+- **Autopilot** (Desk → **Autopilot off** → confirm): plans that pass your risk rules **and** the AI check are taken without asking. Paper only. Your risk rules still decide everything.
+- **24/7 in the cloud**: follow **docs/deploy-cloud.md** (about 15 minutes, about $5 a month). Always set a password.
+
 ## 5. How to test it's working
 
 1. Today shows at least one plan marked **Waiting for you**.

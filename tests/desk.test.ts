@@ -35,7 +35,8 @@ describe("agent desk", () => {
     expect(by("analyst").runs).toBe(1);
     // the seeded demo starts at a lively moment: setups were found, sized and written up for you
     expect(snap.events.some((e) => e.from === "strategy" && e.to === "risk")).toBe(true);
-    expect(snap.events.some((e) => e.from === "writer" && e.to === "you")).toBe(true);
+    expect(snap.events.some((e) => e.from === "writer" && e.to === "reviewer")).toBe(true);
+    expect(snap.events.some((e) => e.from === "reviewer" && e.to === "you" && /Built-in rules confirmed/.test(e.text))).toBe(true);
     expect(by("you").state).toBe("waiting");
 
     // move the clock: the next cycle only reports new candles

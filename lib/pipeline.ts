@@ -18,8 +18,9 @@ import { scan, DAILY_LIMIT } from "./engine/strategies";
 import { checkExit, closeTrade, tryFill, unrealized } from "./engine/broker";
 import { runBacktest } from "./engine/backtest";
 import { CANDLE_MS, etParts, sessionClose, sessionOpen } from "./engine/time";
-import { DEFAULT_SETTINGS, STRATEGY_NAMES, type AnalystRead, type Plan, type Position, type Setup, type Trade } from "./engine/types";
-import { explainPlan, rulesExplanation, rulesReview } from "./ai";
+import { DEFAULT_SETTINGS, STRATEGY_NAMES, type AIReview, type AnalystRead, type Plan, type Position, type Setup, type Trade } from "./engine/types";
+import { DATA_DIR } from "./env";
+import { explainPlan, reviewPlan, rulesExplanation, rulesReview } from "./ai";
 import { computeStats } from "./engine/backtest";
 import { cycleDone, emit, setDeskClock, status, work } from "./agents/telemetry";
 import { money, timeET } from "./format";
@@ -29,7 +30,7 @@ const ORDER_LIFETIME = 3 * CANDLE_MS; // an approved entry order cancels after 1
 // ── store (one per server process) ──────────────────────────────────
 const g = globalThis as unknown as { __dtStore?: Store };
 export function store(): Store {
-  if (!g.__dtStore) g.__dtStore = new JsonFileStore(path.join(process.cwd(), "data", "store.json"), seedState, migrate);
+  if (!g.__dtStore) g.__dtStore = new JsonFileStore(path.join(DATA_DIR, "store.json"), seedState, migrate);
   return g.__dtStore;
 }
 
@@ -158,7 +159,7 @@ export async function sync(): Promise<SyncResult> {
           const f = tryFill(o, c, slip);
           if (!f) continue;
           o.status = "filled";
-          const pos: Position = { id: randomUUID(), planId: o.id, symbol: sym, strategy: o.setup.strategy, side: o.setup.side, shares: o.risk.shares, entry: Math.round(f.price * 100) / 100, stop: o.setup.stop, target: o.setup.target, timeStop: o.setup.timeStop, openedAt: c.t, lastPrice: c.c, sessionDate: view.date };
+          const pos: Position = { id: randomUUID(), planId: o.id, symbol: sym, strategy: o.setup.strategy, side: o.setup.side, shares: o.risk.shares, entry: Math.round(f.price * 100) / 100, stop: o.setup.stop, target: o.setup.target, timeStop: o.setup.timeStop, openedAt: c.t, lastPrice: c.c, sessionDate: view.date, review: o.review, auto: o.auto };
           tally.fills++;
           emit("execution", `Filled ${pos.shares} ${sym} ${pos.side} at ${pos.entry.toFixed(2)}. Stop ${pos.stop.toFixed(2)}, target ${pos.target.toFixed(2)}.`, { kind: "fill", symbol: sym });
           const ex = checkExit(pos, c, slip, true);
@@ -186,7 +187,7 @@ export async function sync(): Promise<SyncResult> {
           if (risk.ok) {
             newPlans.push(plan); tally.plans++;
             emit("risk", `${sym} approved for sizing: ${risk.shares} shares, risks ${money(risk.riskDollars)} for ${risk.rr}R.`, { to: "writer", symbol: sym });
-            emit("writer", `Plan ready: ${sym} ${setup.side} ${risk.shares} shares. Waiting for your decision until ${timeET(expiresAt)} ET.`, { to: "you", kind: "decision", symbol: sym });
+            emit("writer", `Plan ready: ${sym} ${setup.side} ${risk.shares} shares, open until ${timeET(expiresAt)} ET. Sent for the AI check.`, { to: "reviewer", symbol: sym });
           } else {
             tally.blocked++;
             emit("risk", `Blocked ${sym}: ${risk.blockers[0]}`, { kind: "warn", symbol: sym });
@@ -242,12 +243,16 @@ export async function sync(): Promise<SyncResult> {
   const aiErrors: string[] = [];
   const settings = (await st.read()).settings;
   const writeDone = newPlans.length ? work("writer", `Writing ${Math.min(3, newPlans.length)} plan explanation${newPlans.length === 1 ? "" : "s"}…`) : null;
+  // the AI check runs alongside: every pending plan without one (max 3 per refresh)
+  const unreviewed = after.plans.filter((p) => p.status === "pending" && !p.review && p.sessionDate === view.date).sort((a, b) => b.createdAt - a.createdAt).slice(0, 3);
+  const reviewing = Promise.all(unreviewed.map((p) => ensureReview(p.id, reads).catch(() => null)));
   const explained = await Promise.all(newPlans.slice(-3).map(async (p) => {
     const r = await explainPlan(settings, p, reads.find((x) => x.symbol === p.setup.symbol));
     if (r.error) { aiErrors.push(r.error); emit("writer", `AI writer failed (${r.error}). Built-in rules wrote the ${p.setup.symbol} plan instead.`, { kind: "warn", symbol: p.setup.symbol }); }
     else if (r.explanation.author !== "Built-in rules") emit("writer", `${r.explanation.author} explained ${p.setup.symbol}: "${r.explanation.why.slice(0, 140)}${r.explanation.why.length > 140 ? "…" : ""}"`, { symbol: p.setup.symbol });
     return { id: p.id, explanation: r.explanation };
   }));
+  for (const rv of await reviewing) if (rv?.fallback) aiErrors.push(rv.fallback);
   if (writeDone) writeDone(`Last plan by ${explained[explained.length - 1]?.explanation.author ?? "Built-in rules"}`, aiErrors.length ? "error" : "idle");
   else status("writer", "idle", undefined);
   if (explained.some((e) => e.explanation.author !== "Built-in rules")) {
@@ -257,16 +262,56 @@ export async function sync(): Promise<SyncResult> {
   return { view, reads, aiErrors: [...new Set(aiErrors)] };
 }
 
+// ── the AI check ─────────────────────────────────────────────────────
+const gr = globalThis as unknown as { __reviews?: Map<string, Promise<AIReview | null>> };
+
+/**
+ * Makes sure a pending plan has its AI check (Claude, or the built-in rules if
+ * there's no key or the call fails). A "reject" vetoes the plan: it can't be
+ * taken. A "confirm" doesn't approve anything: you (or Autopilot) still decide,
+ * and the Risk Manager still checks every rule at that moment.
+ */
+export async function ensureReview(planId: string, reads?: AnalystRead[]): Promise<AIReview | null> {
+  const inflight = (gr.__reviews ??= new Map());
+  if (inflight.has(planId)) return inflight.get(planId)!;
+  const job = (async () => {
+    const s = await store().read();
+    const plan = s.plans.find((p) => p.id === planId);
+    if (!plan) return null;
+    if (plan.review || plan.status !== "pending") return plan.review ?? null;
+    const read = reads?.find((r) => r.symbol === plan.setup.symbol);
+    const done = work("reviewer", `Checking ${plan.setup.symbol} ${plan.setup.side}…`);
+    const { review, error } = await reviewPlan(s.settings, plan, read);
+    await store().update((st) => {
+      const p = st.plans.find((x) => x.id === planId);
+      if (!p || p.review) return;
+      p.review = review;
+      if (review.verdict === "reject" && p.status === "pending") { p.status = "vetoed"; p.decidedAt = Date.now(); }
+    });
+    if (error) emit("reviewer", `${error} Built-in rules checked ${plan.setup.symbol} instead.`, { kind: "warn", symbol: plan.setup.symbol });
+    emit("reviewer", `${review.author} ${review.verdict === "confirm" ? "confirmed" : "rejected"} ${plan.setup.symbol}: ${review.reason}`,
+      { kind: review.verdict === "confirm" ? "handoff" : "warn", to: "you", symbol: plan.setup.symbol });
+    done(`Last: ${plan.setup.symbol} ${review.verdict === "confirm" ? "confirmed" : "rejected"} by ${review.author}`, error ? "error" : "idle");
+    return review;
+  })().finally(() => inflight.delete(planId));
+  inflight.set(planId, job);
+  return job;
+}
+
 // ── your decisions ───────────────────────────────────────────────────
 export class UserError extends Error {}
+/** The Risk Manager refused at the moment of taking the plan. */
+export class RiskBlock extends UserError {}
 
-export async function decide(id: string, action: "approve" | "reject", view: MarketView, change?: { stop?: number; target?: number; shares?: number }) {
+export async function decide(id: string, action: "approve" | "reject", view: MarketView, change?: { stop?: number; target?: number; shares?: number }, opts: { auto?: boolean } = {}) {
   return store().update((s) => {
     const plan = s.plans.find((p) => p.id === id);
     if (!plan) throw new UserError("That plan doesn't exist anymore. Refresh the page.");
+    if (plan.status === "vetoed") throw new UserError(`${plan.review?.author ?? "The AI check"} rejected this plan: ${plan.review?.reason ?? "no reason given"}`);
     if (plan.status !== "pending") throw new UserError(`This plan is already ${plan.status}.`);
     if (plan.expiresAt <= view.now) { plan.status = "expired"; throw new UserError("Too late: this plan expired (15 minutes after it was found)."); }
     if (action === "reject") { plan.status = "rejected"; plan.decidedAt = view.now; return plan; }
+    if (!plan.review) throw new UserError("The AI check on this plan is still running. Try again in a few seconds.");
     if (!view.marketOpen) throw new UserError("The market is closed, so plans can't be approved right now.");
     let setup = plan.setup;
     if (change && (change.stop !== undefined || change.target !== undefined)) {
@@ -277,9 +322,9 @@ export async function decide(id: string, action: "approve" | "reject", view: Mar
       setup = { ...setup, stop, target };
     }
     const risk = checkRisk(setup, s.settings.rules, account(s, view.date), change?.shares);
-    if (!risk.ok) throw new UserError(risk.blockers[0]);
+    if (!risk.ok) throw new RiskBlock(risk.blockers[0]);
     const modified = Boolean(change && Object.values(change).some((v) => v !== undefined));
-    Object.assign(plan, { setup, risk, status: "approved", decidedAt: view.now, modified });
+    Object.assign(plan, { setup, risk, status: "approved", decidedAt: view.now, modified, ...(opts.auto ? { auto: true } : {}) });
     if (modified) plan.explanation = { ...plan.explanation, plainRisk: rulesExplanation({ setup, risk }).plainRisk };
     return plan;
   });

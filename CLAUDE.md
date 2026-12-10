@@ -5,7 +5,8 @@ This is **Prosper AI Day Trader**, a beginner's paper-trading research app (Next
 ## Never
 - Add code that places real-money orders, or any setting that points at a live brokerage API.
 - Loosen limits in `lib/engine/risk.ts` (risk per trade, daily loss, caps, no leverage) unless the user explicitly asks, and then explain the risk.
-- Let the AI decide sizes, prices or approvals. AI only explains numbers the code calculated.
+- Let the AI decide sizes or prices, or approve a plan on its own. AI explains numbers the code calculated, and the AI check (`reviewPlan`) may only confirm or **veto** a plan.
+- Weaken Autopilot's gates (`lib/autopilot.ts`): a plan is taken only if the Risk Manager passes it (when found and again when taken) AND the AI check confirms it AND the market is open on live data. Autopilot stays off by default and paper only (the owner chose to allow it).
 - Send API keys to the browser, log them, or commit `.env.local` / `data/`.
 - Add income claims, fake results, or emoji as UI icons.
 

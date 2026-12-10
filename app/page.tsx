@@ -20,6 +20,7 @@ const STATUS: Record<Plan["status"], { label: string; tone: "accent" | "up" | "d
   rejected: { label: "Rejected", tone: "neutral" },
   expired: { label: "Expired", tone: "neutral" },
   blocked: { label: "Blocked by risk", tone: "warn" },
+  vetoed: { label: "Rejected by AI check", tone: "down" },
 };
 
 export default function Today() {
@@ -198,6 +199,7 @@ function PlanDetail({ plan }: { plan: Plan }) {
         <Explain title="What proves it wrong" body={plan.explanation.invalidation} />
         <Explain title="Your risk, plainly" body={plan.explanation.plainRisk} />
       </div>
+      <ReviewLine plan={plan} />
       <div className="px-5 md:px-6 -mt-2 pb-4 text-[11.5px] text-text-3">
         Written by {plan.explanation.author}. Numbers come from the code, not the AI.{plan.modified && " · You modified this plan."}
       </div>
@@ -229,6 +231,7 @@ function PlanDetail({ plan }: { plan: Plan }) {
             {plan.status === "rejected" && "You passed on this one. Skipping is a valid decision."}
             {plan.status === "expired" && "Expired: no decision or no fill within 15 minutes of the setup."}
             {plan.status === "blocked" && "The Risk Manager blocked this one, so it can't be approved. The reason is above."}
+            {plan.status === "vetoed" && `${plan.review?.author ?? "The AI check"} rejected this one, so it can't be taken. The reason is above.`}
           </p>
         )}
         {plan.broker && (
@@ -313,6 +316,26 @@ function TodaySkeleton() {
       <Skeleton className="h-11 w-72 mb-3" /><Skeleton className="h-4 w-96 mb-8" />
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-[74px]" />)}</div>
       <div className="grid lg:grid-cols-[360px_1fr] gap-4"><Skeleton className="h-[420px]" /><Skeleton className="h-[620px]" /></div>
+    </div>
+  );
+}
+
+/** The AI check on a plan: Claude (or the built-in rules) confirms or rejects it in one line. */
+function ReviewLine({ plan }: { plan: Plan }) {
+  const rv = plan.review;
+  if (plan.status === "blocked" || (!rv && plan.status !== "pending" && !plan.auto)) return null;
+  return (
+    <div className="mx-5 md:mx-6 mb-4 card-2 px-4 py-3 text-[13px] flex flex-wrap items-center gap-x-3 gap-y-1">
+      {rv ? (
+        <>
+          <Pill tone={rv.verdict === "confirm" ? "up" : "down"} dot>{rv.author} {rv.verdict === "confirm" ? "confirms" : "rejects"}</Pill>
+          <span className="text-text-2 flex-1 min-w-[200px]">{rv.reason}</span>
+          {rv.fallback && <span className="w-full text-[11.5px] text-warn">{rv.fallback} The built-in rules answered instead.</span>}
+        </>
+      ) : plan.status === "pending" ? (
+        <><Pill tone="neutral" dot>AI check running</Pill><span className="text-text-3">The plan can be taken once the check answers (a few seconds).</span></>
+      ) : null}
+      {plan.auto && <Pill tone="accent">Taken by Autopilot</Pill>}
     </div>
   );
 }

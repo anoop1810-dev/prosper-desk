@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { route, ok } from "@/lib/api";
-import { decide, store } from "@/lib/pipeline";
+import { decide, ensureReview, store } from "@/lib/pipeline";
+import { analyze } from "@/lib/engine/analyst";
+import type { AnalystRead } from "@/lib/engine/types";
 import { getMarket } from "@/lib/data/market";
 import { onApproved } from "@/lib/broker/bridge";
 import { emit } from "@/lib/agents/telemetry";
@@ -15,6 +17,15 @@ const Body = z.object({
 export const POST = route(Body, async (body, _req, ctx) => {
   const { id } = await ctx.params;
   const view = await getMarket(await store().read());
+  if (body.action === "approve") {
+    // the AI check always runs before a plan can be taken (it answers in seconds, or the built-in rules do)
+    const p = (await store().read()).plans.find((x) => x.id === id);
+    if (p && p.status === "pending" && !p.review) {
+      const d = view.data[p.setup.symbol];
+      const read = d ? analyze(p.setup.symbol, d.prev, d.today) : null;
+      await ensureReview(id, read ? [read as AnalystRead] : undefined);
+    }
+  }
   const plan = await decide(id, body.action, view, { stop: body.stop, target: body.target, shares: body.shares });
   const sym = plan.setup.symbol;
   if (body.action === "reject") {

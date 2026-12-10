@@ -35,6 +35,14 @@ The 10 layers run as named agents (`lib/agents/roster.ts`). `lib/agents/telemetr
 ## Alpaca paper bridge (optional, off by default)
 `lib/broker/alpaca-paper.ts` talks only to `https://paper-api.alpaca.markets` (hard-coded and checked on every request). `lib/broker/bridge.ts`: on approve, sends a bracket (stop entry, stop loss, take profit; `client_order_id = prosper-<planId>` so retries never double-send). If Alpaca refuses a stop entry, it sends a market bracket when the paper desk sees the trigger. Every ~8 s it reconciles: cancels the entry of an expired plan, closes the Alpaca shares when the paper desk is flat, records Alpaca's own stop or target exits. Kill switch: `POST /api/broker/flatten`. The internal paper desk stays the source of truth for the journal. Order building is a pure function in `lib/engine/bracket.ts`.
 
+## AI check + Autopilot
+Every pending plan gets an AI check before it can be taken (`ensureReview` in `lib/pipeline.ts` → `reviewPlan` in `lib/ai`): Claude (or Grok) answers `confirm`/`reject` with a one-line reason; with no key, a bad answer or an API error the built-in rules confirm instead (reason recorded). A reject sets the plan to `vetoed`; nobody can take it. A confirm approves nothing: you or Autopilot still decide, and `decide()` runs the Risk Manager again at that moment. The verdict is copied onto the position and trade, and shown in the Journal.
+
+Autopilot (`lib/autopilot.ts`, off by default, `POST /api/autopilot` needs `confirm: "AUTOPILOT"`) takes confirmed plans during market hours on live data, one pass at a time. A Risk Manager refusal at take-time marks the plan `blocked` once.
+
+## Cloud
+`instrumentation.ts` starts `lib/runner.ts`: a full desk cycle every `DESK_INTERVAL_SEC` (default 30) with no browser open (`DESK_RUNNER=off` disables it). `middleware.ts` puts every page and API route behind `APP_PASSWORD` when it's set (cookie = SHA-256 of the password, never the password). `DATA_DIR` moves `store.json` and Settings-saved keys onto a persistent disk; keys not saved in Settings fall back to the host's environment variables. `Dockerfile` + `docs/deploy-cloud.md` (Railway, Render, Fly.io).
+
 ## Folders
 ```
 app/            screens (page.tsx per route) + api/ routes (zod-validated, same-origin checked)

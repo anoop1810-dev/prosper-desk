@@ -8,7 +8,7 @@ import { TradesTable } from "@/components/trades-table";
 import { Button, Card, Dialog, Empty, SectionTitle, Skeleton, Stat, Toggle, api, cx, toast, ICON } from "@/components/ui";
 import { computeStats } from "@/lib/engine/backtest";
 import { STRATEGY_NAMES, type StrategyId, type Trade } from "@/lib/engine/types";
-import { money, pct, rr, tone } from "@/lib/format";
+import { dateLabel, money, pct, rr, timeET, tone } from "@/lib/format";
 
 export default function Journal() {
   const { data, loading, refresh } = useDashboard();
@@ -63,8 +63,25 @@ export default function Journal() {
 
       <Card pad={false}>
         <div className="px-5 pt-4"><SectionTitle hint="Click the note icon to write what you learned">All trades</SectionTitle></div>
-        {trades.length ? <TradesTable trades={trades} onNote={setNoteFor} /> : <Empty icon={<BookOpen {...ICON} />} title="No trades yet" body="Approve a plan on Today and let it play out. Every closed trade lands here." />}
+        {trades.length ? <TradesTable trades={trades} onNote={setNoteFor} showReview /> : <Empty icon={<BookOpen {...ICON} />} title="No trades yet" body="Approve a plan on Today and let it play out. Every closed trade lands here." />}
       </Card>
+
+      {data.vetoed.length > 0 && (
+        <Card className="mt-4">
+          <SectionTitle hint="Plans the AI check stopped before they could be taken. Never traded, so they aren't in your stats.">Rejected by the AI check</SectionTitle>
+          <ul className="divide-y divide-[var(--line)] text-[13px]">
+            {data.vetoed.map((v) => (
+              <li key={v.id} className="py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="text-text-3 w-[110px] tnum">{dateLabel(v.sessionDate)} {timeET(v.at)}</span>
+                <span className="num font-medium w-14">{v.symbol}</span>
+                <span className={cx("text-[11.5px] w-10", v.side === "long" ? "text-up" : "text-down")}>{v.side}</span>
+                <span className="text-text-3 w-44 truncate">{STRATEGY_NAMES[v.strategy]}</span>
+                <span className="text-text-2 flex-1 min-w-[220px]"><span className="text-down">{v.review.author}:</span> {v.review.reason}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       {noteFor && <NoteDialog trade={noteFor} onClose={() => setNoteFor(null)} onSaved={refresh} />}
     </div>

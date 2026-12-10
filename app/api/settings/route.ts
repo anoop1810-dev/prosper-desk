@@ -16,14 +16,15 @@ const Body = z.object({
   strategies: z.object({ orb: z.boolean(), pullback: z.boolean(), vwap: z.boolean() }),
   allowShorts: z.boolean(),
   aiProvider: z.enum(["auto", "anthropic", "xai", "none"]),
-  alpacaPaper: z.boolean().default(false),
+  alpacaPaper: z.boolean().optional(), // ignored here: /api/broker owns it
+  autopilot: z.boolean().optional(), // ignored here: /api/autopilot owns it (with a confirmation)
 });
 
 export const GET = route(null, async () => ok({ settings: (await store().read()).settings }));
 export const PUT = route(Body, async (b) => {
   const settings = await store().update((s) => {
     const changed = s.settings.watchlist.join() !== [...new Set(b.watchlist)].join();
-    s.settings = { ...b, watchlist: [...new Set(b.watchlist)] };
+    s.settings = { ...b, watchlist: [...new Set(b.watchlist)], alpacaPaper: s.settings.alpacaPaper, autopilot: s.settings.autopilot };
     if (changed) s.processed = {}; // new tickers: scan their candles from the start
     return s.settings;
   });
